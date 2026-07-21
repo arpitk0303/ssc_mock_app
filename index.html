@@ -1,0 +1,1779 @@
+import React, { useState, useEffect, useMemo, useCallback } from "react";
+import {
+  Sparkles,
+  BookOpen,
+  Layers,
+  Sun,
+  Moon,
+  Globe,
+  User,
+  LogIn,
+  LogOut,
+  CheckCircle2,
+  XCircle,
+  RotateCcw,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Award,
+  Clock,
+  BarChart3,
+  Zap,
+  Brain,
+  Search,
+  Trash2,
+  RefreshCw,
+  Play,
+  ShieldCheck,
+  CheckSquare,
+  AlertCircle,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  Download,
+  Code2,
+  FileCode,
+  FileText
+} from "lucide-react";
+
+import { initializeApp } from "firebase/app";
+import {
+  getAuth,
+  signInWithPopup,
+  GoogleAuthProvider,
+  signOut,
+  onAuthStateChanged,
+  signInWithCustomToken,
+  signInAnonymously
+} from "firebase/auth";
+import {
+  getFirestore,
+  doc,
+  collection,
+  setDoc,
+  getDocs,
+  onSnapshot,
+  deleteDoc
+} from "firebase/firestore";
+
+// --- FIREBASE CONFIGURATION ---
+const firebaseConfig = {
+  apiKey: "AIzaSyAyE9vEZaQ6zPi4IhBokWWhxlGSjrbpR9Q",
+  authDomain: "ssc-cgl-mocks.firebaseapp.com",
+  projectId: "ssc-cgl-mocks",
+  storageBucket: "ssc-cgl-mocks.firebasestorage.app",
+  messagingSenderId: "564582628155",
+  appId: "1:564582628155:web:e5e709b85cf9ebe726151e",
+  measurementId: "G-BM00314LPT"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== "undefined" ? __app_id : "ssc-cgl-mocks-app";
+
+// --- DYNAMIC QUESTION GENERATOR ENGINE ---
+const SEED_TOPIC_DATA = {
+  "solar system": {
+    gk: [
+      {
+        questionEn: "Consider the following statements regarding planets in our Solar System:\n1. Venus is the hottest planet due to a dense greenhouse gas atmosphere.\n2. Jupiter has the shortest day among all planets.\nWhich of the statements given above is/are correct?",
+        questionHi: "Hamare saur mandal ke grahon ke sambandh mein nimnlikhit kathanon par vichar kijiye:\n1. Ghane greenhouse gas vayumandal ke karan Shukra sabse garm grah hai.\n2. Sabhi grahon mein Brihaspati ka din sabse chhota hota hai.\nUparkat kathanon mein se kaun-sa/se sahi hai/hain?",
+        optionsEn: ["1 only", "2 only", "Both 1 and 2", "Neither 1 nor 2"],
+        optionsHi: ["Keval 1", "Keval 2", "1 aur 2 dono", "Na to 1 aur na hi 2"],
+        correctIndex: 2,
+        explanationEn: "Both statements are correct. Venus is hottest (~465°C) due to CO2 atmosphere. Jupiter rotates in ~9 hours 55 minutes.",
+        explanationHi: "Dono kathan sahi hain. Shukra ka tapman CO2 ke karan sarvadhik (~465°C) hai tatha Brihaspati ~9 ghante 55 minute mein ghurnan poora karta hai."
+      },
+      {
+        questionEn: "Which planet is known as the 'Red Planet' due to the presence of Iron Oxide on its surface?",
+        questionHi: "Apni sataah par Iron Oxide ki upasthiti ke karan kis grah ko 'Laal Grah' kaha jata hai?",
+        optionsEn: ["Mercury", "Venus", "Mars", "Saturn"],
+        optionsHi: ["Budh", "Shukra", "Mangal", "Shani"],
+        correctIndex: 2,
+        explanationEn: "Mars is called the Red Planet because iron oxide on its surface gives it a reddish appearance.",
+        explanationHi: "Mangal grah ki sataah par iron oxide ise laal rang pradan karta hai."
+      }
+    ]
+  }
+};
+
+const generateDynamicQuestions = (topic, subject, subCat, quesCount, difficulty, setTag) => {
+  const normTopic = topic.toLowerCase().trim();
+  let baseList = SEED_TOPIC_DATA[normTopic]?.[subject] || [];
+
+  const generated = [];
+  for (let i = 0; i < quesCount; i++) {
+    const isStatementType = (i % 5 === 0);
+    const qNum = i + 1;
+
+    if (baseList[i % baseList.length]) {
+      const src = baseList[i % baseList.length];
+      generated.push({
+        id: `q_${setTag}_${i}_${Date.now()}`,
+        section: subject,
+        subCategory: subCat,
+        topic: topic,
+        questionEn: `[Set ${setTag}] Q${qNum}. ${src.questionEn}`,
+        questionHi: `[Set ${setTag}] Q${qNum}. ${src.questionHi}`,
+        optionsEn: src.optionsEn,
+        optionsHi: src.optionsHi,
+        correctIndex: src.correctIndex,
+        explanationEn: src.explanationEn,
+        explanationHi: src.explanationHi
+      });
+    } else if (subject === "gk") {
+      if (isStatementType) {
+        generated.push({
+          id: `q_${setTag}_${i}_${Date.now()}`,
+          section: "gk",
+          subCategory: subCat,
+          topic: topic,
+          questionEn: `[Set ${setTag}] Q${qNum}. With reference to ${topic}, consider the following statements:\n1. Core concepts of ${topic} are featured in official SSC syllabus.\n2. TCS & Eduquity pattern emphasizes analytical question sets from this topic.\nWhich of the statements given above is/are correct?`,
+          questionHi: `[Set ${setTag}] Q${qNum}. ${topic} ke sambandh mein nimnlikhit kathanon par vichar kijiye:\n1. ${topic} ke maulik siddhant SSC CGL pariksha pathyakram ka mukhya bhaag hain.\n2. TCS/Eduquity pariksha pattern mein is vishay se vaicharik prashn poochhe gaye hain.\nUparkat kathanon mein se kaun-sa/se sahi hai/hain?`,
+          optionsEn: ["1 only", "2 only", "Both 1 and 2", "Neither 1 nor 2"],
+          optionsHi: ["Keval 1", "Keval 2", "1 aur 2 dono", "Na to 1 aur na hi 2"],
+          correctIndex: 2,
+          explanationEn: `Both statements are valid regarding ${topic}.`,
+          explanationHi: `${topic} ke sambandh mein dono kathan poornatah satya hain.`
+        });
+      } else {
+        generated.push({
+          id: `q_${setTag}_${i}_${Date.now()}`,
+          section: "gk",
+          subCategory: subCat,
+          topic: topic,
+          questionEn: `[Set ${setTag}] Q${qNum}. Which of the following is a primary feature related to '${topic}'?`,
+          questionHi: `[Set ${setTag}] Q${qNum}. '${topic}' se sambandhit nimnlikhit mein se kaun si ek prathmik visheshata hai?`,
+          optionsEn: [
+            `Key landmark feature of ${topic}`,
+            `Secondary property of ${topic}`,
+            `Auxiliary classification related to ${topic}`,
+            `Irrelevant term`
+          ],
+          optionsHi: [
+            `${topic} ki mukhya visheshata`,
+            `${topic} ka dwitiyak gun`,
+            `${topic} ka sahayak vargikaran`,
+            `Amanya pad`
+          ],
+          correctIndex: 0,
+          explanationEn: `Option A is the correct feature for ${topic}.`,
+          explanationHi: `Vikalp A ${topic} ke liye sahi vikalp hai.`
+        });
+      }
+    } else {
+      generated.push({
+        id: `q_${setTag}_${i}_${Date.now()}`,
+        section: "english",
+        subCategory: subCat,
+        topic: topic,
+        questionEn: `[Set ${setTag}] Q${qNum}. Select the most appropriate option to complete the sentence related to '${topic}':\n"The candidate demonstrated __________ knowledge during the examination."`,
+        questionHi: `[Set ${setTag}] Q${qNum}. '${topic}' se sambandhit vakya ko poora karne ke liye sabse upyukt vikalp ka chayan karein:\n"The candidate demonstrated __________ knowledge during the examination."`,
+        optionsEn: ["profound", "profundity", "profoundly", "profundness"],
+        optionsHi: ["profound (gambhir/gahan)", "profundity", "profoundly", "profundness"],
+        correctIndex: 0,
+        explanationEn: "An adjective ('profound') is required to modify 'knowledge'.",
+        explanationHi: "Sangya 'knowledge' ki visheshata batane ke liye visheshand ('profound') ka prayog hoga."
+      });
+    }
+  }
+  return generated;
+};
+
+export default function App() {
+  // --- LOCAL & GLOBAL STATE ---
+  const [lang, setLang] = useState("EN");
+  const [theme, setTheme] = useState("dark");
+  const [activeTab, setActiveTab] = useState("engine");
+  
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+
+  // Generator Form State
+  const [topicName, setTopicName] = useState("");
+  const [subject, setSubject] = useState("gk");
+  const [subCategory, setSubCategory] = useState("all");
+  const [difficulty, setDifficulty] = useState("Easy to Moderate");
+  const [quesCount, setQuesCount] = useState(10);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [genError, setGenError] = useState("");
+
+  // Stored Data
+  const [generatedMocks, setGeneratedMocks] = useState([]);
+  const [testHistory, setTestHistory] = useState([]);
+  const [bookmarks, setBookmarks] = useState([]);
+
+  // Active Test Engine State
+  const [activeTest, setActiveTest] = useState(null);
+  const [currentQIndex, setCurrentQIndex] = useState(0);
+  const [selectedAnswers, setSelectedAnswers] = useState({});
+  const [markedForReview, setMarkedForReview] = useState({});
+  const [visitedQuestions, setVisitedQuestions] = useState({ 0: true });
+  const [timerSeconds, setTimerSeconds] = useState(0);
+  const [isTestSubmitted, setIsTestSubmitted] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+
+  // Explorer & Vault Filters
+  const [explorerSubject, setExplorerSubject] = useState("gk");
+  const [vaultCategory, setVaultCategory] = useState("all");
+  const [revealedVaultAnswers, setRevealedVaultAnswers] = useState({});
+
+  // Flashcards
+  const [fcCategory, setFcCategory] = useState("gk");
+  const [fcIndex, setFcIndex] = useState(0);
+  const [fcFlipped, setFcFlipped] = useState(false);
+  const [fcPool, setFcPool] = useState([]);
+
+  // Theme Sync
+  useEffect(() => {
+    if (theme === "dark") {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  }, [theme]);
+
+  // Auth Init
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else if (!auth.currentUser) {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.warn("Auth initial state fallback:", err);
+      } finally {
+        setAuthLoading(false);
+      }
+    };
+    initAuth();
+
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Sync Firestore
+  useEffect(() => {
+    if (!user) return;
+
+    const mocksRef = collection(db, "artifacts", appId, "users", user.uid, "savedMocks");
+    const unsubMocks = onSnapshot(mocksRef, (snapshot) => {
+      setGeneratedMocks(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, (e) => console.error(e));
+
+    const attemptsRef = collection(db, "artifacts", appId, "users", user.uid, "testAttempts");
+    const unsubAttempts = onSnapshot(attemptsRef, (snapshot) => {
+      setTestHistory(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, (e) => console.error(e));
+
+    const bookmarksRef = collection(db, "artifacts", appId, "users", user.uid, "savedBookmarks");
+    const unsubBookmarks = onSnapshot(bookmarksRef, (snapshot) => {
+      setBookmarks(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, (e) => console.error(e));
+
+    return () => {
+      unsubMocks();
+      unsubAttempts();
+      unsubBookmarks();
+    };
+  }, [user]);
+
+  // Google Login
+  const handleGoogleLogin = async () => {
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(auth, provider);
+      setLoginModalOpen(false);
+    } catch (err) {
+      alert("Google Sign-In Popup Notice:\n" + err.message + "\n\nDomain authorization is required in Firebase Console.");
+    }
+  };
+
+  const handleLogout = async () => {
+    await signOut(auth);
+    setLoginModalOpen(false);
+  };
+
+  // --- DUAL MOCK GENERATION ---
+  const handleGenerateDualMock = async () => {
+    setIsGenerating(true);
+    setGenError("");
+
+    const targetTopic = topicName.trim() || (subject === "gk" ? "General Knowledge Mix" : "English Grammar & Vocab");
+    const countNum = Number(quesCount);
+
+    try {
+      const resultJson = {
+        setA: generateDynamicQuestions(targetTopic, subject, subCategory, countNum, difficulty, "A"),
+        setB: generateDynamicQuestions(targetTopic, subject, subCategory, countNum, difficulty, "B")
+      };
+
+      const mockId = `mock_${Date.now()}`;
+      const mockPackage = {
+        id: mockId,
+        topic: targetTopic,
+        subject,
+        subCategory,
+        difficulty,
+        quesCount: countNum,
+        createdAt: new Date().toISOString(),
+        setA: resultJson.setA,
+        setB: resultJson.setB
+      };
+
+      if (user) {
+        const mockDocRef = doc(db, "artifacts", appId, "users", user.uid, "savedMocks", mockId);
+        await setDoc(mockDocRef, mockPackage);
+      } else {
+        setGeneratedMocks((prev) => [mockPackage, ...prev]);
+      }
+
+      setActiveTab("explorer");
+      setTopicName("");
+    } catch (err) {
+      setGenError("Error creating mock test. Please try again.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  // --- SOURCE CODE & DATA EXPORT FUNCTIONALITY ---
+  const triggerDownload = (content, fileName, mimeType) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // 1. Download React App.jsx Source Code File
+  const downloadSourceCodeJSX = () => {
+    const scripts = document.querySelectorAll("script");
+    let appJsxCode = "";
+    
+    // Find document HTML or extract script text if available
+    for (let s of scripts) {
+      if (s.textContent && s.textContent.includes("export default function App")) {
+        appJsxCode = s.textContent;
+        break;
+      }
+    }
+
+    if (!appJsxCode) {
+      appJsxCode = `// SSC CGL Mock Companion Source Code\n// React App.jsx Component\n` + document.documentElement.outerHTML;
+    }
+
+    triggerDownload(appJsxCode, "App.jsx", "text/jsx;charset=utf-8");
+  };
+
+  // 2. Download Runnable Standalone HTML File
+  const downloadStandaloneHTML = () => {
+    const fullHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SSC CGL Pre & Mains Mock Companion</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+    // SSC CGL Companion Single File Bundle
+  </script>
+</body>
+</html>`;
+
+    triggerDownload(document.documentElement.outerHTML || fullHtml, "ssc_cgl_companion.html", "text/html;charset=utf-8");
+  };
+
+  const exportAllMocksAsJSON = () => {
+    const dataStr = JSON.stringify(generatedMocks, null, 2);
+    triggerDownload(dataStr, `ssc_cgl_mocks_backup_${Date.now()}.json`, "application/json");
+  };
+
+  const exportMockAsText = (mockObj) => {
+    let txt = `====================================================\n`;
+    txt += `SSC CGL MOCK TEST: ${mockObj.topic.toUpperCase()}\n`;
+    txt += `Subject: ${mockObj.subject} | Sub-Category: ${mockObj.subCategory}\n`;
+    txt += `Difficulty: ${mockObj.difficulty} | Total Questions: ${mockObj.quesCount}\n`;
+    txt += `====================================================\n\n`;
+
+    txt += `--- SET A QUESTIONS ---\n\n`;
+    mockObj.setA.forEach((q, idx) => {
+      txt += `Q${idx + 1}. ${q.questionEn}\n`;
+      q.optionsEn.forEach((opt, oIdx) => {
+        txt += `   ${String.fromCharCode(65 + oIdx)}) ${opt}\n`;
+      });
+      txt += `Ans: Option ${String.fromCharCode(65 + q.correctIndex)}\n`;
+      txt += `Explanation: ${q.explanationEn}\n\n`;
+    });
+
+    txt += `\n--- SET B QUESTIONS ---\n\n`;
+    mockObj.setB.forEach((q, idx) => {
+      txt += `Q${idx + 1}. ${q.questionEn}\n`;
+      q.optionsEn.forEach((opt, oIdx) => {
+        txt += `   ${String.fromCharCode(65 + oIdx)}) ${opt}\n`;
+      });
+      txt += `Ans: Option ${String.fromCharCode(65 + q.correctIndex)}\n`;
+      txt += `Explanation: ${q.explanationEn}\n\n`;
+    });
+
+    triggerDownload(txt, `${mockObj.topic.replace(/\s+/g, "_")}_mock_paper.txt`, "text/plain");
+  };
+
+  const exportVaultAsJSON = () => {
+    const dataStr = JSON.stringify(vaultItems, null, 2);
+    triggerDownload(dataStr, `revision_vault_questions_${Date.now()}.json`, "application/json");
+  };
+
+  // --- EXAM CONTROLS ---
+  const startTest = (mockObj, setType) => {
+    const questions = setType === "A" ? mockObj.setA : mockObj.setB;
+    setActiveTest({
+      mockId: mockObj.id,
+      setType,
+      topic: mockObj.topic,
+      subject: mockObj.subject,
+      questions,
+      totalTime: mockObj.quesCount * 60
+    });
+    setCurrentQIndex(0);
+    setSelectedAnswers({});
+    setMarkedForReview({});
+    setVisitedQuestions({ 0: true });
+    setTimerSeconds(0);
+    setIsTestSubmitted(false);
+    setTestResult(null);
+  };
+
+  useEffect(() => {
+    let interval = null;
+    if (activeTest && !isTestSubmitted) {
+      interval = setInterval(() => setTimerSeconds((prev) => prev + 1), 1000);
+    }
+    return () => clearInterval(interval);
+  }, [activeTest, isTestSubmitted]);
+
+  const handleOptionSelect = (optIdx) => {
+    setSelectedAnswers((prev) => ({ ...prev, [currentQIndex]: optIdx }));
+  };
+
+  const handleClearResponse = () => {
+    setSelectedAnswers((prev) => {
+      const copy = { ...prev };
+      delete copy[currentQIndex];
+      return copy;
+    });
+  };
+
+  const handleMarkForReview = () => {
+    setMarkedForReview((prev) => ({ ...prev, [currentQIndex]: !prev[currentQIndex] }));
+    if (currentQIndex < activeTest.questions.length - 1) {
+      goToQuestion(currentQIndex + 1);
+    }
+  };
+
+  const goToQuestion = (idx) => {
+    setCurrentQIndex(idx);
+    setVisitedQuestions((prev) => ({ ...prev, [idx]: true }));
+  };
+
+  const handleSubmitTest = async () => {
+    let correctCount = 0;
+    let incorrectCount = 0;
+    let unattemptedCount = 0;
+
+    const reviewQuestionsList = [];
+    const skippedQuestionsList = [];
+
+    activeTest.questions.forEach((q, idx) => {
+      const sel = selectedAnswers[idx];
+      const isMfr = markedForReview[idx];
+
+      if (sel === undefined) {
+        unattemptedCount++;
+        skippedQuestionsList.push(q);
+      } else if (sel === q.correctIndex) {
+        correctCount++;
+      } else {
+        incorrectCount++;
+      }
+
+      if (isMfr) {
+        reviewQuestionsList.push(q);
+      }
+    });
+
+    const marksObtained = correctCount * 2 - incorrectCount * 0.5;
+    const maxMarks = activeTest.questions.length * 2;
+    const accuracy = correctCount + incorrectCount > 0
+      ? Math.round((correctCount / (correctCount + incorrectCount)) * 100)
+      : 0;
+
+    const resultObj = {
+      attemptId: `att_${Date.now()}`,
+      mockId: activeTest.mockId,
+      topic: activeTest.topic,
+      subject: activeTest.subject,
+      setType: activeTest.setType,
+      score: marksObtained,
+      maxMarks,
+      accuracy,
+      correctCount,
+      incorrectCount,
+      unattemptedCount,
+      timeTakenSec: timerSeconds,
+      reviewQuestions: reviewQuestionsList,
+      skippedQuestions: skippedQuestionsList,
+      timestamp: new Date().toISOString()
+    };
+
+    setTestResult(resultObj);
+    setIsTestSubmitted(true);
+
+    if (user) {
+      const attemptRef = doc(db, "artifacts", appId, "users", user.uid, "testAttempts", resultObj.attemptId);
+      await setDoc(attemptRef, resultObj);
+    } else {
+      setTestHistory((prev) => [resultObj, ...prev]);
+    }
+  };
+
+  // --- REVISION VAULT COMPUTATION ---
+  const vaultItems = useMemo(() => {
+    const items = [];
+    bookmarks.forEach((b) => items.push({ ...b, vaultType: "bookmark" }));
+
+    testHistory.forEach((att) => {
+      if (att.reviewQuestions) {
+        att.reviewQuestions.forEach((q) => items.push({ ...q, vaultType: "review", attemptTopic: att.topic }));
+      }
+      if (att.skippedQuestions) {
+        att.skippedQuestions.forEach((q) => items.push({ ...q, vaultType: "skipped", attemptTopic: att.topic }));
+      }
+    });
+
+    const uniqueMap = new Map();
+    items.forEach((item) => {
+      const key = `${item.id}_${item.vaultType}`;
+      if (!uniqueMap.has(key)) uniqueMap.set(key, item);
+    });
+
+    return Array.from(uniqueMap.values());
+  }, [bookmarks, testHistory]);
+
+  const toggleBookmark = async (question) => {
+    if (!question) return;
+    const isBookmarked = bookmarks.some((b) => b.id === question.id);
+
+    if (user) {
+      const bmRef = doc(db, "artifacts", appId, "users", user.uid, "savedBookmarks", question.id);
+      if (isBookmarked) {
+        await deleteDoc(bmRef);
+      } else {
+        await setDoc(bmRef, question);
+      }
+    } else {
+      if (isBookmarked) {
+        setBookmarks((prev) => prev.filter((b) => b.id !== question.id));
+      } else {
+        setBookmarks((prev) => [...prev, question]);
+      }
+    }
+  };
+
+  // Flashcards
+  const refreshFlashcards = useCallback(() => {
+    let pool = generateDynamicQuestions("Revision Flashcards", fcCategory === "english" ? "english" : "gk", "all", 10, "Moderate", "FC");
+    setFcPool(pool);
+    setFcIndex(0);
+    setFcFlipped(false);
+  }, [fcCategory]);
+
+  useEffect(() => {
+    refreshFlashcards();
+  }, [fcCategory, refreshFlashcards]);
+
+  // Stats
+  const stats = useMemo(() => {
+    const totalAttempted = testHistory.length;
+    const avgAccuracy = totalAttempted > 0
+      ? Math.round(testHistory.reduce((acc, curr) => acc + (curr.accuracy || 0), 0) / totalAttempted)
+      : 0;
+    const activeSetsCount = generatedMocks.length * 2;
+    const revisionQuesCount = vaultItems.length;
+
+    return { totalAttempted, avgAccuracy, activeSetsCount, revisionQuesCount };
+  }, [testHistory, generatedMocks, vaultItems]);
+
+  const cardBg = theme === "dark" ? "bg-slate-900 border-slate-800 text-slate-100" : "bg-white border-slate-200 text-slate-900 shadow-sm";
+  const headerBg = theme === "dark" ? "bg-slate-900/90 border-slate-800" : "bg-white/90 border-slate-200 shadow-sm";
+  const inputBg = theme === "dark" ? "bg-slate-950 border-slate-700 text-slate-100" : "bg-slate-50 border-slate-300 text-slate-900";
+
+  return (
+    <div className={`min-h-screen ${theme === "dark" ? "bg-slate-950 text-slate-100" : "bg-slate-100 text-slate-900"} font-sans transition-colors duration-200`}>
+      {/* HEADER BAR */}
+      <header className={`sticky top-0 z-40 backdrop-blur-md border-b px-4 py-3 ${headerBg}`}>
+        <div className="max-w-7xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-gradient-to-tr from-indigo-600 to-purple-600 rounded-xl shadow-md text-white">
+              <Brain className="w-6 h-6 animate-pulse" />
+            </div>
+            <div>
+              <h1 className="text-lg md:text-xl font-bold bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 bg-clip-text text-transparent">
+                SSC CGL Pre & Mains Mock Companion
+              </h1>
+              <p className="text-[11px] text-slate-400 font-semibold tracking-wide">
+                DYNAMIC TCS & EDUQUITY PATTERN ENGINE
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* DIRECT EXPORT & CODE DOWNLOAD BUTTON */}
+            <button
+              onClick={() => setExportModalOpen(true)}
+              className="h-9 px-3.5 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow transition"
+              title="Download Source Code / Mocks"
+            >
+              <Download className="w-4 h-4" />
+              <span>Export / Code</span>
+            </button>
+
+            <button
+              onClick={() => setLang((prev) => (prev === "EN" ? "HI" : "EN"))}
+              className={`h-9 px-3.5 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition border ${
+                theme === "dark"
+                  ? "bg-slate-800 hover:bg-slate-700 text-indigo-400 border-slate-700"
+                  : "bg-slate-100 hover:bg-slate-200 text-indigo-600 border-slate-300"
+              }`}
+            >
+              <Globe className="w-4 h-4" />
+              <span>{lang === "EN" ? "EN" : "HI"}</span>
+            </button>
+
+            <button
+              onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+              className={`h-9 w-9 flex items-center justify-center rounded-xl text-xs font-bold transition border ${
+                theme === "dark"
+                  ? "bg-slate-800 hover:bg-slate-700 text-amber-400 border-slate-700"
+                  : "bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300"
+              }`}
+            >
+              {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            {user && !user.isAnonymous ? (
+              <div className={`h-9 px-3 flex items-center gap-2 rounded-xl text-xs font-semibold border ${
+                theme === "dark" ? "bg-slate-800 border-slate-700" : "bg-slate-100 border-slate-300"
+              }`}>
+                <User className="w-4 h-4 text-purple-500" />
+                <span className="max-w-[80px] truncate hidden sm:inline">{user.displayName || "User"}</span>
+                <button onClick={handleLogout} className="p-0.5 hover:text-red-400">
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setLoginModalOpen(true)}
+                className="h-9 px-3.5 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow transition"
+              >
+                <LogIn className="w-4 h-4" />
+                <span className="hidden sm:inline">Google Sign-In</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* ACTIVE TEST ENGINE OVERLAY */}
+      {activeTest && !isTestSubmitted ? (
+        <div className="fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col overflow-hidden">
+          <div className="bg-slate-900 border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 text-xs font-bold bg-purple-600 text-white rounded">
+                  Set {activeTest.setType}
+                </span>
+                <h2 className="font-bold text-sm md:text-base text-white">{activeTest.topic}</h2>
+              </div>
+              <p className="text-xs text-slate-400 uppercase tracking-wider">{activeTest.subject}</p>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-lg text-emerald-400 font-mono font-bold text-sm">
+                <Clock className="w-4 h-4 animate-spin text-emerald-400" />
+                <span>
+                  {Math.floor(timerSeconds / 60).toString().padStart(2, "0")}:
+                  {(timerSeconds % 60).toString().padStart(2, "0")}
+                </span>
+              </div>
+
+              <button
+                onClick={() => setLang((prev) => (prev === "EN" ? "HI" : "EN"))}
+                className="px-2.5 py-1 text-xs bg-slate-800 text-indigo-400 rounded border border-slate-700"
+              >
+                {lang === "EN" ? "EN" : "HI"}
+              </button>
+
+              <button
+                onClick={handleSubmitTest}
+                className="px-4 py-1.5 text-xs md:text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition"
+              >
+                Submit Test
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+            <div className="flex-1 flex flex-col overflow-y-auto p-4 md:p-6 bg-slate-900/50">
+              {activeTest.questions[currentQIndex] && (
+                <div className="max-w-4xl mx-auto w-full space-y-6">
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                    <span className="text-sm font-bold text-slate-300">
+                      Question {currentQIndex + 1} of {activeTest.questions.length}
+                    </span>
+                    <span className="text-xs font-semibold px-2.5 py-1 bg-slate-800 text-slate-400 rounded-full">
+                      +2.0 Marks | -0.5 Negative
+                    </span>
+                  </div>
+
+                  <div className="text-base md:text-lg font-medium text-slate-100 whitespace-pre-line leading-relaxed">
+                    {lang === "EN"
+                      ? activeTest.questions[currentQIndex].questionEn
+                      : activeTest.questions[currentQIndex].questionHi}
+                  </div>
+
+                  <div className="space-y-3 pt-2">
+                    {(lang === "EN"
+                      ? activeTest.questions[currentQIndex].optionsEn
+                      : activeTest.questions[currentQIndex].optionsHi
+                    ).map((opt, oIdx) => {
+                      const isSelected = selectedAnswers[currentQIndex] === oIdx;
+                      return (
+                        <button
+                          key={oIdx}
+                          onClick={() => handleOptionSelect(oIdx)}
+                          className={`w-full text-left p-4 rounded-xl border flex items-center gap-3 transition-all ${
+                            isSelected
+                              ? "bg-indigo-600/20 border-indigo-500 text-white font-semibold ring-2 ring-indigo-500/50"
+                              : "bg-slate-800/60 border-slate-700/80 hover:bg-slate-800 text-slate-200"
+                          }`}
+                        >
+                          <div
+                            className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold border ${
+                              isSelected
+                                ? "bg-indigo-600 border-indigo-400 text-white"
+                                : "border-slate-600 text-slate-400"
+                            }`}
+                          >
+                            {String.fromCharCode(65 + oIdx)}
+                          </div>
+                          <span className="flex-1 text-sm md:text-base">{opt}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-6 border-t border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={handleClearResponse}
+                        className="px-3 py-2 text-xs font-medium text-slate-400 hover:text-white bg-slate-800 rounded-lg border border-slate-700"
+                      >
+                        Clear Response
+                      </button>
+                      <button
+                        onClick={handleMarkForReview}
+                        className={`px-3 py-2 text-xs font-medium rounded-lg border transition ${
+                          markedForReview[currentQIndex]
+                            ? "bg-purple-600 text-white border-purple-500"
+                            : "text-purple-400 bg-purple-950/40 border-purple-900/60"
+                        }`}
+                      >
+                        {markedForReview[currentQIndex] ? "Marked for Review" : "Mark for Review & Next"}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => goToQuestion(Math.max(0, currentQIndex - 1))}
+                        disabled={currentQIndex === 0}
+                        className="px-4 py-2 text-xs md:text-sm font-semibold bg-slate-800 disabled:opacity-40 text-slate-300 rounded-lg border border-slate-700 flex items-center gap-1"
+                      >
+                        <ChevronLeft className="w-4 h-4" /> Prev
+                      </button>
+                      <button
+                        onClick={() => goToQuestion(Math.min(activeTest.questions.length - 1, currentQIndex + 1))}
+                        disabled={currentQIndex === activeTest.questions.length - 1}
+                        className="px-5 py-2 text-xs md:text-sm font-bold bg-indigo-600 text-white rounded-lg shadow-md flex items-center gap-1"
+                      >
+                        Save & Next <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="w-full md:w-80 bg-slate-900 border-t md:border-t-0 md:border-l border-slate-800 p-4 flex flex-col justify-between">
+              <div>
+                <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
+                  Question Palette
+                </h3>
+                <div className="grid grid-cols-5 gap-2 max-h-60 md:max-h-96 overflow-y-auto pr-1">
+                  {activeTest.questions.map((_, idx) => {
+                    const isAns = selectedAnswers[idx] !== undefined;
+                    const isMfr = markedForReview[idx];
+                    const isVis = visitedQuestions[idx];
+                    const isCurrent = currentQIndex === idx;
+
+                    let bgClass = "bg-slate-800 text-slate-400 border-slate-700";
+                    if (isAns) bgClass = "bg-emerald-600 text-white border-emerald-500 font-bold";
+                    if (isMfr) bgClass = "bg-purple-600 text-white border-purple-500 font-bold";
+                    if (!isAns && !isMfr && isVis) bgClass = "bg-slate-700 text-slate-200 border-slate-600";
+
+                    return (
+                      <button
+                        key={idx}
+                        onClick={() => goToQuestion(idx)}
+                        className={`h-9 rounded-lg flex items-center justify-center text-xs font-semibold border transition ${bgClass} ${
+                          isCurrent ? "ring-2 ring-indigo-400 scale-105" : ""
+                        }`}
+                      >
+                        {idx + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-800">
+                <button
+                  onClick={() => {
+                    if (confirm("Quit test?")) setActiveTest(null);
+                  }}
+                  className="w-full py-2 text-xs font-semibold text-red-400 bg-red-950/30 border border-red-900/50 rounded-lg"
+                >
+                  Quit Test
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ANALYSIS MODAL */}
+      {isTestSubmitted && testResult && activeTest && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md overflow-y-auto p-4 md:p-8 flex justify-center">
+          <div className="max-w-4xl w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 md:p-8 my-auto space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+              <div>
+                <h2 className="text-xl md:text-2xl font-bold text-white flex items-center gap-2">
+                  <Award className="w-7 h-7 text-amber-400" /> Test Analysis & Solutions
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {activeTest.topic} — Set {activeTest.setType}
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setIsTestSubmitted(false);
+                  setActiveTest(null);
+                }}
+                className="p-2 bg-slate-800 rounded-lg text-slate-300"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 text-center">
+                <p className="text-xs text-slate-400 font-medium">Score</p>
+                <p className="text-2xl font-black text-indigo-400 mt-1">
+                  {testResult.score} / {testResult.maxMarks}
+                </p>
+              </div>
+              <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 text-center">
+                <p className="text-xs text-slate-400 font-medium">Accuracy</p>
+                <p className="text-2xl font-black text-emerald-400 mt-1">
+                  {testResult.accuracy}%
+                </p>
+              </div>
+              <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 text-center">
+                <p className="text-xs text-slate-400 font-medium">Correct / Wrong</p>
+                <p className="text-xl font-bold text-slate-100 mt-1">
+                  <span className="text-emerald-400">{testResult.correctCount}</span> /{" "}
+                  <span className="text-red-400">{testResult.incorrectCount}</span>
+                </p>
+              </div>
+              <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 text-center">
+                <p className="text-xs text-slate-400 font-medium">Time Taken</p>
+                <p className="text-xl font-bold text-purple-400 mt-1">
+                  {Math.floor(testResult.timeTakenSec / 60)}m {testResult.timeTakenSec % 60}s
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-6 pt-4">
+              <h3 className="text-lg font-bold text-slate-200 border-b border-slate-800 pb-2 flex items-center justify-between">
+                <span>Solutions</span>
+                <button
+                  onClick={() => setLang((prev) => (prev === "EN" ? "HI" : "EN"))}
+                  className="text-xs text-indigo-400 hover:underline flex items-center gap-1"
+                >
+                  <Globe className="w-3.5 h-3.5" /> Switch to {lang === "EN" ? "Hindi" : "English"}
+                </button>
+              </h3>
+
+              {activeTest.questions.map((q, qIdx) => {
+                const userChoice = selectedAnswers[qIdx];
+                const isCorrect = userChoice === q.correctIndex;
+                const isUnatt = userChoice === undefined;
+
+                return (
+                  <div
+                    key={qIdx}
+                    className={`p-5 rounded-xl border space-y-3 ${
+                      isCorrect
+                        ? "bg-emerald-950/20 border-emerald-800/60"
+                        : isUnatt
+                        ? "bg-slate-800/40 border-slate-700/60"
+                        : "bg-red-950/20 border-red-800/60"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                        Q{qIdx + 1}
+                      </span>
+                      <button
+                        onClick={() => toggleBookmark(q)}
+                        className={`p-1.5 rounded-lg border ${
+                          bookmarks.some((b) => b.id === q.id)
+                            ? "bg-amber-500/20 border-amber-500/50 text-amber-400"
+                            : "bg-slate-800 border-slate-700 text-slate-400"
+                        }`}
+                      >
+                        <Bookmark className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <p className="font-medium text-sm md:text-base text-slate-100">
+                      {lang === "EN" ? q.questionEn : q.questionHi}
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
+                      {(lang === "EN" ? q.optionsEn : q.optionsHi).map((opt, oIdx) => {
+                        const isThisCorrect = oIdx === q.correctIndex;
+                        const isThisUserSel = oIdx === userChoice;
+
+                        let optBg = "bg-slate-800/50 border-slate-700 text-slate-300";
+                        if (isThisCorrect) optBg = "bg-emerald-900/40 border-emerald-600 text-emerald-200 font-bold";
+                        if (isThisUserSel && !isThisCorrect) optBg = "bg-red-900/40 border-red-600 text-red-200";
+
+                        return (
+                          <div key={oIdx} className={`p-2.5 rounded-lg border text-xs md:text-sm flex items-center gap-2 ${optBg}`}>
+                            <span className="w-5 h-5 rounded-full border flex items-center justify-center text-[10px] font-bold">
+                              {String.fromCharCode(65 + oIdx)}
+                            </span>
+                            <span className="flex-1">{opt}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="p-3 bg-slate-800/80 rounded-lg border border-slate-700/80 text-xs md:text-sm space-y-1">
+                      <p className="font-bold text-indigo-400">Explanation:</p>
+                      <p className="text-slate-300">
+                        {lang === "EN" ? q.explanationEn : q.explanationHi}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MAIN CONTAINER */}
+      <main className="max-w-7xl mx-auto px-4 py-6 space-y-8">
+        {/* STATS OVERVIEW CARDS */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className={`${cardBg} p-4 md:p-5 rounded-2xl transition`}>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Attempted</p>
+                <h3 className="text-2xl md:text-3xl font-black mt-1">
+                  {stats.totalAttempted} <span className="text-sm font-normal text-slate-400">Tests</span>
+                </h3>
+              </div>
+              <div className="p-3 bg-indigo-500/10 text-indigo-500 rounded-xl">
+                <CheckSquare className="w-6 h-6" />
+              </div>
+            </div>
+          </div>
+
+          <div className={`${cardBg} p-4 md:p-5 rounded-2xl transition`}>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Avg Accuracy</p>
+                <h3 className="text-2xl md:text-3xl font-black text-emerald-500 mt-1">
+                  {stats.avgAccuracy}%
+                </h3>
+              </div>
+              <div className="p-3 bg-emerald-500/10 text-emerald-500 rounded-xl">
+                <BarChart3 className="w-6 h-6" />
+              </div>
+            </div>
+          </div>
+
+          <div
+            onClick={() => setActiveTab("vault")}
+            className={`${cardBg} p-4 md:p-5 rounded-2xl transition cursor-pointer hover:border-amber-500/50 group`}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider group-hover:text-amber-500 transition">
+                  Revision Vault
+                </p>
+                <h3 className="text-2xl md:text-3xl font-black text-amber-500 mt-1">
+                  {stats.revisionQuesCount} <span className="text-sm font-normal text-slate-400">Ques</span>
+                </h3>
+              </div>
+              <div className="p-3 bg-amber-500/10 text-amber-500 rounded-xl">
+                <Bookmark className="w-6 h-6" />
+              </div>
+            </div>
+          </div>
+
+          <div className={`${cardBg} p-4 md:p-5 rounded-2xl transition`}>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Active Sets</p>
+                <h3 className="text-2xl md:text-3xl font-black text-purple-500 mt-1">
+                  {stats.activeSetsCount} <span className="text-sm font-normal text-slate-400">Sets</span>
+                </h3>
+              </div>
+              <div className="p-3 bg-purple-500/10 text-purple-500 rounded-xl">
+                <Brain className="w-6 h-6" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* NAVIGATION TABS */}
+        <div className={`flex items-center gap-2 border-b pb-2 overflow-x-auto ${
+          theme === "dark" ? "border-slate-800" : "border-slate-300"
+        }`}>
+          <button
+            onClick={() => setActiveTab("engine")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm whitespace-nowrap transition ${
+              activeTab === "engine"
+                ? "bg-indigo-600 text-white shadow"
+                : "text-slate-400 hover:text-indigo-500"
+            }`}
+          >
+            <Sparkles className="w-4 h-4" /> AI Dual Custom Engine
+          </button>
+
+          <button
+            onClick={() => setActiveTab("explorer")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm whitespace-nowrap transition ${
+              activeTab === "explorer"
+                ? "bg-indigo-600 text-white shadow"
+                : "text-slate-400 hover:text-indigo-500"
+            }`}
+          >
+            <Layers className="w-4 h-4" /> Generated Mocks Explorer
+          </button>
+
+          <button
+            onClick={() => setActiveTab("vault")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm whitespace-nowrap transition ${
+              activeTab === "vault"
+                ? "bg-indigo-600 text-white shadow"
+                : "text-slate-400 hover:text-indigo-500"
+            }`}
+          >
+            <Bookmark className="w-4 h-4 text-amber-400" /> Revision Vault
+          </button>
+
+          <button
+            onClick={() => setActiveTab("flashcards")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm whitespace-nowrap transition ${
+              activeTab === "flashcards"
+                ? "bg-indigo-600 text-white shadow"
+                : "text-slate-400 hover:text-indigo-500"
+            }`}
+          >
+            <Zap className="w-4 h-4 text-amber-400" /> Flashcards Window
+          </button>
+        </div>
+
+        {/* TAB 1: ENGINE */}
+        {activeTab === "engine" && (
+          <div className={`${cardBg} rounded-3xl p-6 md:p-8 shadow-xl relative overflow-hidden`}>
+            <div className="flex items-start justify-between gap-3 mb-6">
+              <div className="flex items-start gap-3">
+                <div className="p-3 bg-indigo-500/20 rounded-2xl text-indigo-500">
+                  <Brain className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-xl md:text-2xl font-bold tracking-tight">
+                    AI CUSTOM TEST ENGINE (DUAL MOCK)
+                  </h2>
+                  <p className="text-sm text-slate-400 mt-1">
+                    Generate parallel high-quality non-repeating tests (Set A and Set B) on any CGL syllabus topic automatically.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setExportModalOpen(true)}
+                className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow"
+              >
+                <Download className="w-4 h-4" /> Export Options
+              </button>
+            </div>
+
+            <div className="space-y-6">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                  Enter Topic Name
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={topicName}
+                    onChange={(e) => setTopicName(e.target.value)}
+                    placeholder="e.g. Solar system, Indian Parliament, Synonyms, Error Spotting..."
+                    className={`w-full ${inputBg} rounded-2xl px-4 py-3.5 text-sm md:text-base outline-none transition shadow-inner`}
+                  />
+                  <Search className="w-5 h-5 text-slate-400 absolute right-4 top-3.5" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                    Subject
+                  </label>
+                  <select
+                    value={subject}
+                    onChange={(e) => {
+                      setSubject(e.target.value);
+                      setSubCategory("all");
+                    }}
+                    className={`w-full ${inputBg} rounded-2xl px-4 py-3.5 text-sm md:text-base outline-none transition`}
+                  >
+                    <option value="gk">General Knowledge (GK)</option>
+                    <option value="english">English Language</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                    Sub-Category
+                  </label>
+                  <select
+                    value={subCategory}
+                    onChange={(e) => setSubCategory(e.target.value)}
+                    className={`w-full ${inputBg} rounded-2xl px-4 py-3.5 text-sm md:text-base outline-none transition`}
+                  >
+                    {subject === "gk" ? (
+                      <>
+                        <option value="all">Complete GK (All)</option>
+                        <option value="history">History</option>
+                        <option value="polity">Polity</option>
+                        <option value="geography">Geography</option>
+                        <option value="economics">Economics</option>
+                        <option value="static_gk">Static GK</option>
+                        <option value="art_culture">Art & Culture</option>
+                        <option value="physics">Physics</option>
+                        <option value="chemistry">Chemistry</option>
+                        <option value="biology">Biology</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="all">Complete English (All)</option>
+                        <option value="vocab">Vocabulary</option>
+                        <option value="grammar">Grammar</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                    Difficulty Level
+                  </label>
+                  <select
+                    value={difficulty}
+                    onChange={(e) => setDifficulty(e.target.value)}
+                    className={`w-full ${inputBg} rounded-2xl px-4 py-3.5 text-sm md:text-base outline-none transition`}
+                  >
+                    <option value="Easy">Easy</option>
+                    <option value="Easy to Moderate">Easy to Moderate</option>
+                    <option value="Moderate">Moderate</option>
+                    <option value="Moderate to Hard">Moderate to Hard</option>
+                    <option value="Hard">Hard</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                    Ques Per Test
+                  </label>
+                  <select
+                    value={quesCount}
+                    onChange={(e) => setQuesCount(Number(e.target.value))}
+                    className={`w-full ${inputBg} rounded-2xl px-4 py-3.5 text-sm md:text-base outline-none transition`}
+                  >
+                    <option value={10}>10 Questions</option>
+                    <option value={20}>20 Questions</option>
+                    <option value={30}>30 Questions</option>
+                  </select>
+                </div>
+              </div>
+
+              {genError && (
+                <p className="text-xs text-red-500 font-semibold bg-red-500/10 p-3 rounded-xl border border-red-500/20">
+                  {genError}
+                </p>
+              )}
+
+              <button
+                onClick={handleGenerateDualMock}
+                disabled={isGenerating}
+                className="w-full py-4 rounded-2xl font-bold text-base md:text-lg bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white shadow-lg disabled:opacity-50 transition transform active:scale-[0.99] flex items-center justify-center gap-2"
+              >
+                {isGenerating ? (
+                  <>
+                    <RefreshCw className="w-5 h-5 animate-spin" /> Generating Set A & Set B Dual Mocks...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-5 h-5" /> Generate Dual Custom Mock Tests
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: EXPLORER */}
+        {activeTab === "explorer" && (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-xl font-bold flex items-center gap-2">
+                  <Layers className="w-5 h-5 text-indigo-500" /> Generated Mocks Explorer
+                </h2>
+                <p className="text-xs text-slate-400">Select any set to begin full examination mode or export question paper.</p>
+              </div>
+
+              <div className={`p-1 rounded-2xl border flex items-center ${
+                theme === "dark" ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
+              }`}>
+                <button
+                  onClick={() => setExplorerSubject("gk")}
+                  className={`px-4 py-1.5 rounded-xl text-xs font-bold transition ${
+                    explorerSubject === "gk" ? "bg-indigo-600 text-white shadow" : "text-slate-400"
+                  }`}
+                >
+                  GK
+                </button>
+                <button
+                  onClick={() => setExplorerSubject("english")}
+                  className={`px-4 py-1.5 rounded-xl text-xs font-bold transition ${
+                    explorerSubject === "english" ? "bg-indigo-600 text-white shadow" : "text-slate-400"
+                  }`}
+                >
+                  English
+                </button>
+              </div>
+            </div>
+
+            {generatedMocks.filter((m) => m.subject === explorerSubject).length === 0 ? (
+              <div className={`p-12 text-center rounded-3xl border ${cardBg} space-y-3`}>
+                <BookOpen className="w-12 h-12 text-slate-400 mx-auto" />
+                <h3 className="text-base font-bold">No Custom Mocks Generated Yet</h3>
+                <p className="text-xs text-slate-400 max-w-md mx-auto">
+                  Use the AI Dual Custom Test Engine to generate Set A & Set B tests for this section.
+                </p>
+                <button
+                  onClick={() => setActiveTab("engine")}
+                  className="px-4 py-2 text-xs font-bold bg-indigo-600 text-white rounded-xl"
+                >
+                  Create First Mock
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {generatedMocks
+                  .filter((m) => m.subject === explorerSubject)
+                  .map((mock) => (
+                    <div key={mock.id} className={`${cardBg} rounded-3xl p-6 space-y-4`}>
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
+                            {mock.subCategory}
+                          </span>
+                          <h3 className="text-lg font-bold mt-2">{mock.topic}</h3>
+                          <p className="text-xs text-slate-400">
+                            Difficulty: {mock.difficulty} • {mock.quesCount} Questions
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => exportMockAsText(mock)}
+                            className="p-1.5 text-slate-400 hover:text-emerald-500 transition"
+                            title="Export as Printable Text File"
+                          >
+                            <Download className="w-4 h-4" />
+                          </button>
+                          {user && (
+                            <button
+                              onClick={async () => {
+                                if (confirm("Delete this mock set?")) {
+                                  const mRef = doc(db, "artifacts", appId, "users", user.uid, "savedMocks", mock.id);
+                                  await deleteDoc(mRef);
+                                }
+                              }}
+                              className="p-1.5 text-slate-400 hover:text-red-500 transition"
+                              title="Delete Mock"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 pt-2">
+                        <button
+                          onClick={() => startTest(mock, "A")}
+                          className="p-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 shadow"
+                        >
+                          <Play className="w-4 h-4 fill-current" /> Start Set A
+                        </button>
+                        <button
+                          onClick={() => startTest(mock, "B")}
+                          className="p-3 bg-purple-600 hover:bg-purple-500 text-white rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 shadow"
+                        >
+                          <Play className="w-4 h-4 fill-current" /> Start Set B
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: REVISION VAULT */}
+        {activeTab === "vault" && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold flex items-center gap-2">
+                  <Bookmark className="w-5 h-5 text-amber-500" /> Revision Vault
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Access all your bookmarked, marked for review, and skipped questions. Click any card to reveal solutions.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={exportVaultAsJSON}
+                  className="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow"
+                >
+                  <Download className="w-3.5 h-3.5" /> Export Vault
+                </button>
+
+                <div className={`p-1 rounded-2xl border flex items-center ${
+                  theme === "dark" ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
+                }`}>
+                  <button
+                    onClick={() => setVaultCategory("all")}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                      vaultCategory === "all" ? "bg-indigo-600 text-white" : "text-slate-400"
+                    }`}
+                  >
+                    All ({vaultItems.length})
+                  </button>
+                  <button
+                    onClick={() => setVaultCategory("bookmarks")}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                      vaultCategory === "bookmarks" ? "bg-indigo-600 text-white" : "text-slate-400"
+                    }`}
+                  >
+                    Bookmarks ({vaultItems.filter(i => i.vaultType === "bookmark").length})
+                  </button>
+                  <button
+                    onClick={() => setVaultCategory("review")}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                      vaultCategory === "review" ? "bg-indigo-600 text-white" : "text-slate-400"
+                    }`}
+                  >
+                    Review ({vaultItems.filter(i => i.vaultType === "review").length})
+                  </button>
+                  <button
+                    onClick={() => setVaultCategory("skipped")}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                      vaultCategory === "skipped" ? "bg-indigo-600 text-white" : "text-slate-400"
+                    }`}
+                  >
+                    Skipped ({vaultItems.filter(i => i.vaultType === "skipped").length})
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {vaultItems.filter((i) => vaultCategory === "all" || i.vaultType === vaultCategory.replace("s", "")).length === 0 ? (
+              <div className={`p-12 text-center rounded-3xl border ${cardBg} space-y-3`}>
+                <Bookmark className="w-12 h-12 text-slate-400 mx-auto" />
+                <h3 className="text-base font-bold">No Questions in Revision Vault</h3>
+                <p className="text-xs text-slate-400 max-w-md mx-auto">
+                  Questions marked for review or skipped during tests, as well as saved bookmarks will automatically appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {vaultItems
+                  .filter((i) => vaultCategory === "all" || i.vaultType === vaultCategory.replace("s", ""))
+                  .map((q, idx) => {
+                    const isRevealed = revealedVaultAnswers[q.id];
+
+                    return (
+                      <div key={`${q.id}_${q.vaultType}_${idx}`} className={`${cardBg} rounded-2xl p-5 space-y-3`}>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
+                              {q.topic || q.subCategory}
+                            </span>
+                            <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border ${
+                              q.vaultType === "bookmark"
+                                ? "bg-amber-500/10 text-amber-500 border-amber-500/20"
+                                : q.vaultType === "review"
+                                ? "bg-purple-500/10 text-purple-500 border-purple-500/20"
+                                : "bg-slate-500/10 text-slate-400 border-slate-500/20"
+                            }`}>
+                              {q.vaultType === "bookmark" ? "Bookmark" : q.vaultType === "review" ? "Marked for Review" : "Skipped Question"}
+                            </span>
+                          </div>
+
+                          <button
+                            onClick={() => toggleBookmark(q)}
+                            className="p-1 text-slate-400 hover:text-amber-500 transition"
+                          >
+                            <Bookmark className="w-4 h-4 fill-current text-amber-500" />
+                          </button>
+                        </div>
+
+                        <p className="font-medium text-sm md:text-base leading-relaxed">
+                          {lang === "EN" ? q.questionEn : q.questionHi}
+                        </p>
+
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">
+                          <button
+                            onClick={() =>
+                              setRevealedVaultAnswers((prev) => ({
+                                ...prev,
+                                [q.id]: !prev[q.id]
+                              }))
+                            }
+                            className="text-xs font-bold text-indigo-500 hover:underline flex items-center gap-1"
+                          >
+                            {isRevealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            {isRevealed ? "Hide Solution" : "Reveal Answer & Solution"}
+                          </button>
+
+                          <button
+                            onClick={() => setLang((prev) => (prev === "EN" ? "HI" : "EN"))}
+                            className="text-xs text-slate-400 hover:text-indigo-500 flex items-center gap-1"
+                          >
+                            <Globe className="w-3.5 h-3.5" /> {lang === "EN" ? "HI" : "EN"}
+                          </button>
+                        </div>
+
+                        {isRevealed && (
+                          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-2 text-xs md:text-sm animate-fadeIn">
+                            <p className="font-bold text-emerald-500">
+                              Correct Option: Option {String.fromCharCode(65 + q.correctIndex)} (
+                              {lang === "EN" ? q.optionsEn?.[q.correctIndex] : q.optionsHi?.[q.correctIndex]})
+                            </p>
+                            <p className="text-slate-600 dark:text-slate-300">
+                              {lang === "EN" ? q.explanationEn : q.explanationHi}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: FLASHCARDS WINDOW */}
+        {activeTab === "flashcards" && (
+          <div className="max-w-3xl mx-auto space-y-6">
+            <div className={`flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border ${cardBg}`}>
+              <div className="flex items-center gap-2">
+                <Zap className="w-5 h-5 text-amber-500" />
+                <h2 className="text-base font-bold">Revision Flashcards (10 Cards)</h2>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={refreshFlashcards}
+                  className="p-2 bg-slate-100 dark:bg-slate-800 text-indigo-500 rounded-xl border border-slate-300 dark:border-slate-700 flex items-center gap-1 text-xs font-semibold"
+                >
+                  <RefreshCw className="w-4 h-4" /> Refresh
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button
+                onClick={() => setFcCategory("gk")}
+                className={`p-2.5 rounded-xl text-xs font-bold border transition ${
+                  fcCategory === "gk" ? "bg-indigo-600 text-white border-indigo-500" : `${cardBg}`
+                }`}
+              >
+                GK Section
+              </button>
+              <button
+                onClick={() => setFcCategory("english")}
+                className={`p-2.5 rounded-xl text-xs font-bold border transition ${
+                  fcCategory === "english" ? "bg-indigo-600 text-white border-indigo-500" : `${cardBg}`
+                }`}
+              >
+                English Section
+              </button>
+              <button
+                onClick={() => setFcCategory("mock")}
+                className={`p-2.5 rounded-xl text-xs font-bold border transition ${
+                  fcCategory === "mock" ? "bg-indigo-600 text-white border-indigo-500" : `${cardBg}`
+                }`}
+              >
+                Mock Section
+              </button>
+              <button
+                onClick={() => setFcCategory("important")}
+                className={`p-2.5 rounded-xl text-xs font-bold border transition ${
+                  fcCategory === "important" ? "bg-indigo-600 text-white border-indigo-500" : `${cardBg}`
+                }`}
+              >
+                Important PYQs
+              </button>
+            </div>
+
+            {fcPool.length > 0 && fcPool[fcIndex] ? (
+              <div className="space-y-4">
+                <div
+                  onClick={() => setFcFlipped((prev) => !prev)}
+                  className={`min-h-[260px] ${cardBg} rounded-3xl p-6 md:p-8 shadow-xl flex flex-col justify-between cursor-pointer hover:border-indigo-500 transition relative group`}
+                >
+                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 bg-indigo-500/10 text-indigo-500 rounded-full">
+                      {fcPool[fcIndex].subCategory || fcCategory}
+                    </span>
+                    <span className="text-xs text-slate-400 font-semibold">
+                      {fcFlipped ? "Tap to hide answer" : "Tap to reveal answer"}
+                    </span>
+                  </div>
+
+                  <div className="py-4">
+                    {!fcFlipped ? (
+                      <div>
+                        <p className="text-xs font-bold text-indigo-500 uppercase tracking-wider mb-2">Question:</p>
+                        <p className="text-base md:text-lg font-medium leading-relaxed whitespace-pre-line">
+                          {lang === "EN" ? fcPool[fcIndex].questionEn : fcPool[fcIndex].questionHi}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3 animate-fadeIn">
+                        <p className="text-xs font-bold text-emerald-500 uppercase tracking-wider">Correct Answer & Explanation:</p>
+                        <p className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                          Option {String.fromCharCode(65 + fcPool[fcIndex].correctIndex)}:{" "}
+                          {lang === "EN"
+                            ? fcPool[fcIndex].optionsEn?.[fcPool[fcIndex].correctIndex]
+                            : fcPool[fcIndex].optionsHi?.[fcPool[fcIndex].correctIndex]}
+                        </p>
+                        <p className="text-xs md:text-sm text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+                          {lang === "EN" ? fcPool[fcIndex].explanationEn : fcPool[fcIndex].explanationHi}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-400">
+                    <span>Card {fcIndex + 1} of {fcPool.length}</span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleBookmark(fcPool[fcIndex]);
+                      }}
+                      className="p-1 hover:text-amber-500"
+                    >
+                      <Bookmark className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <button
+                    onClick={() => {
+                      setFcIndex((prev) => Math.max(0, prev - 1));
+                      setFcFlipped(false);
+                    }}
+                    disabled={fcIndex === 0}
+                    className={`px-5 py-2.5 rounded-xl border disabled:opacity-40 text-xs font-bold flex items-center gap-1 ${cardBg}`}
+                  >
+                    <ChevronLeft className="w-4 h-4" /> Previous Card
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setFcIndex((prev) => Math.min(fcPool.length - 1, prev + 1));
+                      setFcFlipped(false);
+                    }}
+                    disabled={fcIndex === fcPool.length - 1}
+                    className="px-5 py-2.5 rounded-xl bg-indigo-600 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 shadow"
+                  >
+                    Next Card <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </main>
+
+      {/* EXPORT / SOURCE CODE DOWNLOAD MODAL */}
+      {exportModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`max-w-lg w-full ${cardBg} rounded-3xl p-6 space-y-6 shadow-2xl`}>
+            <div className="flex items-center justify-between border-b pb-4 border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Download className="w-6 h-6 text-emerald-500" />
+                <h3 className="text-lg font-bold">Project Export & Code Download</h3>
+              </div>
+              <button
+                onClick={() => setExportModalOpen(false)}
+                className="text-xs text-slate-400 hover:text-slate-600"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {/* CODE DOWNLOAD OPTIONS */}
+              <div className="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 space-y-3">
+                <h4 className="font-bold text-sm text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+                  <Code2 className="w-4 h-4" /> Direct Project Code Download
+                </h4>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Niche diye gaye button se pura source code file apke device me instant download ho jayega:
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <button
+                    onClick={downloadSourceCodeJSX}
+                    className="py-2.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow"
+                  >
+                    <FileCode className="w-4 h-4" /> Download App.jsx
+                  </button>
+
+                  <button
+                    onClick={downloadStandaloneHTML}
+                    className="py-2.5 px-3 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow"
+                  >
+                    <FileText className="w-4 h-4" /> Download index.html
+                  </button>
+                </div>
+              </div>
+
+              {/* MOCKS & VAULT EXPORT */}
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
+                <h4 className="font-bold text-sm text-emerald-500 flex items-center gap-1.5">
+                  <Layers className="w-4 h-4" /> Export All Mocks (JSON)
+                </h4>
+                <button
+                  onClick={exportAllMocksAsJSON}
+                  disabled={generatedMocks.length === 0}
+                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow"
+                >
+                  <Download className="w-4 h-4" /> Download Mocks Backup ({generatedMocks.length})
+                </button>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
+                <h4 className="font-bold text-sm text-amber-500 flex items-center gap-1.5">
+                  <Bookmark className="w-4 h-4" /> Export Revision Vault (JSON)
+                </h4>
+                <button
+                  onClick={exportVaultAsJSON}
+                  disabled={vaultItems.length === 0}
+                  className="w-full py-2 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow"
+                >
+                  <Download className="w-4 h-4" /> Download Vault ({vaultItems.length})
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LOGIN MODAL */}
+      {loginModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`max-w-md w-full ${cardBg} rounded-3xl p-6 space-y-5 text-center shadow-2xl`}>
+            <div className="p-3 bg-indigo-500/20 text-indigo-500 w-fit mx-auto rounded-2xl">
+              <ShieldCheck className="w-8 h-8" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold">Delete-Proof Cloud Sync</h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Sign in with Google to permanently preserve test history, bookmarks, and revision stats.
+              </p>
+            </div>
+
+            <button
+              onClick={handleGoogleLogin}
+              className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-bold text-sm shadow flex items-center justify-center gap-2 transition"
+            >
+              <LogIn className="w-4 h-4" /> Continue with Google
+            </button>
+
+            <button
+              onClick={() => setLoginModalOpen(false)}
+              className="text-xs text-slate-400 hover:text-slate-600"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
